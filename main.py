@@ -1,273 +1,380 @@
+# Santa's reindeer, out cold while the alarm clock screams in its ear.
+# Pure-stdlib procedural drawing, supersampled 2x, deterministic.
 import math
 import os
 import struct
 import zlib
 
+S = 2                 # supersample factor
 W = H = 1024
-px = bytearray(W * H * 3)
+CW, CH = W * S, H * S
+buf = bytearray(CW * CH * 3)
 
 
-def set_px(x, y, c):
-    if 0 <= x < W and 0 <= y < H:
-        i = (y * W + x) * 3
-        px[i:i + 3] = bytes(c)
+def put(x, y, c):
+    if 0 <= x < CW and 0 <= y < CH:
+        i = (y * CW + x) * 3
+        buf[i:i + 3] = bytes(c)
 
 
-def blend_px(x, y, c, a):
-    if 0 <= x < W and 0 <= y < H:
-        i = (y * W + x) * 3
-        px[i] = int(px[i] * (1 - a) + c[0] * a)
-        px[i + 1] = int(px[i + 1] * (1 - a) + c[1] * a)
-        px[i + 2] = int(px[i + 2] * (1 - a) + c[2] * a)
+def mix(x, y, c, a):
+    if 0 <= x < CW and 0 <= y < CH:
+        i = (y * CW + x) * 3
+        buf[i] = int(buf[i] * (1 - a) + c[0] * a)
+        buf[i + 1] = int(buf[i + 1] * (1 - a) + c[1] * a)
+        buf[i + 2] = int(buf[i + 2] * (1 - a) + c[2] * a)
 
 
-def rect(x0, y0, x1, y1, c):
-    for y in range(max(0, y0), min(H, y1)):
-        for x in range(max(0, x0), min(W, x1)):
-            set_px(x, y, c)
+def span(y, x0, x1, c):
+    y = int(y)
+    if not 0 <= y < CH:
+        return
+    x0 = max(0, int(x0))
+    x1 = min(CW - 1, int(x1))
+    if x1 < x0:
+        return
+    i = (y * CW + x0) * 3
+    row = bytes(c) * (x1 - x0 + 1)
+    buf[i:i + len(row)] = row
 
 
-def ellipse(cx, cy, rx, ry, c):
+def rect(x0, y0, x1, y1, c, outline=None, ow=4):
+    if outline is not None:
+        rect(x0 - ow, y0 - ow, x1 + ow, y1 + ow, outline)
+    for y in range(int(y0 * S), int(y1 * S) + 1):
+        span(y, x0 * S, x1 * S, c)
+
+
+def ellipse(cx, cy, rx, ry, c, outline=None, ow=5):
+    if outline is not None:
+        ellipse(cx, cy, rx + ow, ry + ow, outline)
+    cx, cy, rx, ry = cx * S, cy * S, rx * S, ry * S
     for y in range(int(cy - ry), int(cy + ry) + 1):
-        if not 0 <= y < H:
-            continue
         t = (y - cy) / ry
         if abs(t) > 1:
             continue
         half = rx * math.sqrt(1 - t * t)
-        for x in range(int(cx - half), int(cx + half) + 1):
-            set_px(x, y, c)
+        span(y, cx - half, cx + half, c)
 
 
-def circle(cx, cy, r, c):
-    ellipse(cx, cy, r, r, c)
+def disc(cx, cy, r, c, outline=None, ow=5):
+    ellipse(cx, cy, r, r, c, outline, ow)
 
 
-def poly(points, c):
-    ys = [p[1] for p in points]
+def poly(points, c, outline=None, ow=5):
+    if outline is not None:
+        gx = sum(p[0] for p in points) / len(points)
+        gy = sum(p[1] for p in points) / len(points)
+        grown = []
+        for px, py in points:
+            dx, dy = px - gx, py - gy
+            d = math.hypot(dx, dy) or 1
+            grown.append((px + dx / d * ow, py + dy / d * ow))
+        poly(grown, outline)
+    pts = [(x * S, y * S) for x, y in points]
+    ys = [p[1] for p in pts]
     for y in range(int(min(ys)), int(max(ys)) + 1):
-        if not 0 <= y < H:
-            continue
         xs = []
-        n = len(points)
+        n = len(pts)
         for i in range(n):
-            x1, y1 = points[i]
-            x2, y2 = points[(i + 1) % n]
+            x1, y1 = pts[i]
+            x2, y2 = pts[(i + 1) % n]
             if (y1 <= y < y2) or (y2 <= y < y1):
                 xs.append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
         xs.sort()
         for i in range(0, len(xs) - 1, 2):
-            for x in range(int(xs[i]), int(xs[i + 1]) + 1):
-                set_px(x, y, c)
+            span(y, xs[i], xs[i + 1], c)
 
 
-def line(x1, y1, x2, y2, w, c):
-    steps = max(int(abs(x2 - x1)), int(abs(y2 - y1)), 1)
+def stroke(x1, y1, x2, y2, w, c):
+    steps = max(int(math.hypot(x2 - x1, y2 - y1) * S), 1)
     for i in range(steps + 1):
         t = i / steps
-        circle(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, w / 2, c)
+        disc(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, w / 2, c)
+
+
+def curve(points, w, c):
+    for i in range(len(points) - 1):
+        stroke(points[i][0], points[i][1], points[i + 1][0], points[i + 1][1], w, c)
 
 
 def arc(cx, cy, r, a0, a1, w, c):
-    steps = 60
+    steps = 48
     prev = None
     for i in range(steps + 1):
         a = a0 + (a1 - a0) * i / steps
         p = (cx + r * math.cos(a), cy + r * math.sin(a))
-        if prev:
-            line(prev[0], prev[1], p[0], p[1], w, c)
+        if prev is not None:
+            stroke(prev[0], prev[1], p[0], p[1], w, c)
         prev = p
 
 
-# ---- sky ----
+def ring(cx, cy, r, w, c, alpha=0.9):
+    for y in range(int((cy - r) * S), int((cy + r) * S) + 1):
+        for x in range(int((cx - r) * S), int((cx + r) * S) + 1):
+            d = math.hypot(x / S - cx, y / S - cy)
+            if r - w <= d <= r:
+                mix(x, y, c, alpha)
+
+
+class Lcg:
+    def __init__(self, seed):
+        self.s = seed
+
+    def next(self, mod):
+        self.s = (self.s * 1103515245 + 12345) % (2 ** 31)
+        return self.s % mod
+
+
+# palette
+INK = (52, 34, 24)
+FUR = (158, 106, 62)
+FUR_D = (122, 80, 44)
+FUR_L = (204, 158, 108)
+CREAM = (244, 226, 196)
+HOOF = (52, 36, 28)
+RED = (190, 40, 44)
+RED_D = (140, 26, 32)
+GOLD = (240, 188, 76)
+GOLD_D = (196, 146, 44)
+WHITE = (252, 252, 250)
+SKIN = (250, 206, 172)
+ANTLER = (104, 72, 42)
+SNOW_HI = (240, 245, 252)
+
+# ---------- sky ----------
+for y in range(CH):
+    t = y / CH
+    c = (int(10 + 30 * t), int(18 + 42 * t), int(50 + 58 * t))
+    span(y, 0, CW - 1, c)
+
+rng = Lcg(1234)
+for _ in range(150):
+    sx, sy = rng.next(W), rng.next(560)
+    disc(sx, sy, 1.6 if rng.next(4) else 2.6, (232, 238, 255))
+
+# moon with halo
+for r in range(124, 70, -6):
+    for y in range(int((150 - r) * S), int((150 + r) * S) + 1):
+        for x in range(int((150 - r) * S), int((150 + r) * S) + 1):
+            if math.hypot(x / S - 150, y / S - 150) <= r:
+                mix(x, y, (240, 236, 200), 0.035)
+disc(150, 150, 68, (248, 242, 210))
+disc(128, 132, 11, (230, 222, 184))
+disc(172, 168, 8, (230, 222, 184))
+disc(160, 120, 6, (232, 224, 188))
+
+# ---------- snow ground ----------
+for x in range(CW):
+    edge = 660 + 12 * math.sin(x / S / 130.0) + 5 * math.sin(x / S / 47.0)
+    for y in range(int(edge * S), CH):
+        t = (y / S - 660) / (H - 660)
+        put(x, y, (int(234 - 24 * t), int(240 - 22 * t), int(250 - 16 * t)))
+ellipse(180, 920, 260, 48, SNOW_HI)
+ellipse(830, 950, 280, 54, SNOW_HI)
+
+# warm glow pool under the lantern side
+for r in range(360, 60, -30):
+    for y in range(int((845 - r * 0.22) * S), int((845 + r * 0.22) * S) + 1):
+        for x in range(int((600 - r) * S), int((600 + r) * S) + 1):
+            dx = (x / S - 600) / r
+            dy = (y / S - 845) / (r * 0.22)
+            if dx * dx + dy * dy <= 1:
+                mix(x, y, (252, 228, 172), 0.05)
+
+# soft shadows
+ellipse(420, 856, 300, 40, (198, 212, 234))
+ellipse(840, 856, 200, 34, (198, 212, 234))
+
+# ---------- sleigh (right, big and clear behind Santa) ----------
+stroke(700, 700, 996, 700, 12, GOLD_D)
+arc(996, 674, 26, -1.5, 1.2, 12, GOLD_D)
+stroke(740, 700, 752, 648, 10, GOLD_D)
+stroke(952, 700, 940, 648, 10, GOLD_D)
+poly([(724, 578), (1000, 578), (968, 652), (752, 652)], RED_D, INK, 4)
+poly([(724, 578), (1000, 578), (992, 604), (732, 604)], (110, 20, 26))
+rect(716, 562, 1008, 580, GOLD)
+arc(1000, 548, 28, -1.3, 1.5, 13, GOLD)
+# gift pile, tall above the sleigh body
+rect(812, 488, 886, 564, (54, 100, 164), INK, 3)
+rect(844, 488, 853, 564, GOLD)
+rect(812, 520, 886, 529, GOLD)
+rect(892, 508, 954, 564, (152, 54, 122), INK, 3)
+rect(919, 508, 927, 564, GOLD)
+ellipse(772, 540, 42, 32, (68, 126, 76), INK, 3)
+disc(772, 520, 12, RED)
+ellipse(940, 522, 28, 22, (66, 122, 74), INK, 3)
+rect(830, 452, 872, 490, (196, 60, 60), INK, 3)
+rect(847, 452, 855, 490, GOLD)
+# lantern on a post at the sleigh's back corner
+stroke(992, 578, 992, 486, 7, GOLD_D)
+stroke(992, 486, 968, 486, 7, GOLD_D)
+rect(944, 486, 990, 544, GOLD_D)
+rect(952, 496, 982, 534, (255, 214, 120))
+disc(967, 515, 10, (255, 240, 190))
+for r in (54, 42):
+    for y in range(int((515 - r) * S), int((515 + r) * S) + 1):
+        for x in range(int((967 - r) * S), int((967 + r) * S) + 1):
+            if math.hypot(x / S - 967, y / S - 515) <= r:
+                mix(x, y, (255, 216, 130), 0.10)
+
+# ---------- reindeer (center-left, asleep standing) ----------
+# far legs (darker, behind body)
+stroke(300, 730, 282, 812, 34, FUR_D)
+rect(264, 806, 300, 832, HOOF)
+stroke(520, 736, 540, 814, 34, FUR_D)
+rect(522, 808, 558, 834, HOOF)
+# body
+ellipse(412, 648, 232, 122, FUR, INK, 5)
+ellipse(424, 692, 192, 66, FUR_L)
+for sx, sy, sr in [(330, 612, 15), (398, 588, 11), (300, 656, 11), (472, 606, 9)]:
+    ellipse(sx, sy, sr, sr * 2 // 3, FUR_D)
+ellipse(196, 632, 26, 18, CREAM, INK, 3)  # tail
+# near legs: front knee buckled
+stroke(548, 724, 576, 780, 36, FUR)
+stroke(576, 780, 560, 828, 32, FUR)
+rect(542, 822, 580, 848, HOOF)
+stroke(352, 740, 338, 828, 36, FUR)
+rect(320, 822, 358, 848, HOOF)
+# neck drooping down-forward
+stroke(556, 606, 626, 540, 92, FUR)
+# head, low and heavy
+ellipse(656, 516, 84, 60, FUR, INK, 5)
+ellipse(712, 544, 46, 30, FUR_L)
+disc(752, 534, 16, (216, 48, 50), INK, 3)
+disc(746, 528, 5, (255, 160, 160))
+ellipse(706, 578, 20, 10, (234, 122, 142), INK, 2)  # tongue out
+# closed eye + lashes, droopy brow
+arc(652, 506, 17, 0.15 * math.pi, 0.85 * math.pi, 6, INK)
+stroke(640, 514, 632, 522, 4, INK)
+stroke(666, 514, 674, 522, 4, INK)
+arc(652, 492, 20, 1.15 * math.pi, 1.85 * math.pi, 5, FUR_D)
+# flopped ear (the one under the alarm clock)
+ellipse(604, 494, 34, 15, FUR_D, INK, 3)
+ellipse(604, 494, 20, 8, (234, 162, 152))
+# antlers, drooping
+stroke(632, 470, 584, 388, 14, ANTLER)
+stroke(608, 424, 560, 398, 10, ANTLER)
+stroke(598, 406, 572, 364, 9, ANTLER)
+stroke(584, 388, 598, 348, 9, ANTLER)
+stroke(672, 466, 664, 382, 14, ANTLER)
+stroke(668, 420, 622, 400, 10, ANTLER)
+stroke(666, 400, 678, 358, 9, ANTLER)
+stroke(664, 382, 702, 354, 9, ANTLER)
+# holly sprig on the far antler
+disc(560, 394, 9, (44, 120, 60))
+disc(548, 404, 8, (44, 120, 60))
+disc(556, 398, 5, (216, 48, 50))
+
+# ---------- harness, half on ----------
+strap = RED_D
+# collar band around the neck base, tilted
+arc(566, 596, 66, 0.4, 4.6, 20, strap)
+# chest strap buckled
+stroke(536, 560, 556, 706, 22, strap)
+rect(534, 624, 566, 654, GOLD)
+rect(543, 633, 557, 645, strap)
+for bx, by in [(528, 592), (544, 678), (556, 580)]:
+    disc(bx, by, 11, GOLD, GOLD_D, 2)
+    disc(bx - 3, by - 3, 3, (255, 242, 196))
+# one trace connected, sagging slack to the sleigh front
+curve([(556, 700), (632, 752), (712, 716), (748, 664)], 13, strap)
+# the other strap dangling loose to the snow, buckle open
+curve([(522, 646), (486, 736), (472, 812)], 15, strap)
+rect(452, 806, 486, 834, GOLD)
+rect(461, 814, 477, 826, (232, 240, 250))
+disc(500, 700, 10, GOLD, GOLD_D, 2)
+
+# snooze bubbles drifting up from the nose
+ring(778, 462, 12, 3, (224, 238, 255))
+ring(800, 408, 17, 3.5, (224, 238, 255))
+ring(830, 346, 23, 4, (224, 238, 255))
+
+# ---------- Santa (right, leaning in with the alarm clock) ----------
+# tapping boot, clearly lifted off the snow
+rect(880, 742, 912, 788, RED_D)
+poly([(876, 788), (918, 788), (918, 812), (858, 812), (858, 800), (876, 800)], (38, 26, 22))
+arc(884, 838, 22, 3.3, 5.9, 5, (150, 170, 205))
+arc(884, 838, 34, 3.4, 5.8, 5, (150, 170, 205))
+# standing leg + boot
+rect(806, 742, 840, 822, RED_D)
+poly([(802, 822), (846, 822), (846, 848), (782, 848), (782, 834), (802, 834)], (38, 26, 22))
+# coat body
+ellipse(836, 648, 92, 116, RED, INK, 5)
+rect(828, 560, 846, 740, WHITE)
+rect(762, 656, 912, 686, (38, 26, 22))
+rect(822, 660, 854, 682, GOLD)
+rect(830, 666, 846, 676, (38, 26, 22))
+disc(837, 596, 7, GOLD)
+disc(837, 620, 7, GOLD)
+# hand-on-hip arm (right side)
+stroke(902, 596, 946, 660, 30, RED)
+stroke(946, 660, 900, 700, 28, RED)
+disc(896, 702, 15, SKIN, INK, 3)
+# head
+disc(824, 486, 42, SKIN, INK, 4)
+ellipse(824, 526, 40, 30, WHITE)          # beard
+ellipse(824, 508, 34, 16, WHITE)          # moustache mass
+disc(824, 500, 9, (240, 160, 140))        # nose
+disc(806, 482, 5, INK)                    # eyes, unimpressed
+disc(842, 482, 5, INK)
+stroke(796, 470, 816, 476, 5, WHITE)      # flat brows
+stroke(832, 476, 852, 470, 5, WHITE)
+disc(796, 498, 8, (244, 170, 150))        # cheeks
+disc(852, 498, 8, (244, 170, 150))
+# hat
+poly([(786, 462), (824, 402), (880, 448), (862, 466), (800, 470)], RED, INK, 4)
+rect(784, 452, 866, 472, WHITE)
+disc(884, 452, 13, WHITE, INK, 3)
+# extended arm holding the clock to the reindeer's ear
+stroke(776, 580, 668, 500, 30, RED)
+stroke(668, 500, 606, 466, 26, RED)
+disc(600, 462, 14, SKIN, INK, 3)
+
+# ---------- the alarm clock, ringing at the ear ----------
+cx, cy = 566, 438
+# bells
+disc(cx - 26, cy - 30, 13, GOLD, GOLD_D, 3)
+disc(cx + 26, cy - 30, 13, GOLD, GOLD_D, 3)
+stroke(cx, cy - 34, cx, cy - 44, 6, GOLD_D)
+disc(cx, cy, 36, GOLD, GOLD_D, 4)
+disc(cx, cy, 29, (252, 246, 226))
+for k in range(12):
+    a = k * math.pi / 6
+    stroke(cx + 23 * math.cos(a), cy + 23 * math.sin(a),
+           cx + 27 * math.cos(a), cy + 27 * math.sin(a), 3, INK)
+stroke(cx, cy, cx, cy - 20, 5, INK)                    # minute hand up
+stroke(cx, cy, cx + 13, cy + 10, 5, INK)               # hour hand
+disc(cx, cy, 4, RED)
+stroke(cx - 18, cy + 32, cx - 24, cy + 44, 6, GOLD_D)   # feet
+stroke(cx + 18, cy + 32, cx + 24, cy + 44, 6, GOLD_D)
+# ringing arcs both sides
+for r in (52, 68, 84):
+    arc(cx, cy, r, 2.5, 3.8, 6, (255, 230, 160))
+    arc(cx, cy, r, -0.65, 0.65, 6, (255, 230, 160))
+
+# ---------- snowfall ----------
+rng2 = Lcg(77)
+for _ in range(220):
+    sx, sy = rng2.next(W), rng2.next(H)
+    disc(sx, sy, 2 if rng2.next(3) else 3.2, WHITE)
+
+# ---------- downsample 2x and write PNG ----------
+out = bytearray(W * H * 3)
 for y in range(H):
-    t = y / H
-    c = (int(14 + 26 * t), int(24 + 34 * t), int(58 + 52 * t))
     for x in range(W):
-        set_px(x, y, c)
+        i0 = ((2 * y) * CW + 2 * x) * 3
+        i1 = ((2 * y) * CW + 2 * x + 1) * 3
+        i2 = (((2 * y + 1)) * CW + 2 * x) * 3
+        i3 = (((2 * y + 1)) * CW + 2 * x + 1) * 3
+        o = (y * W + x) * 3
+        for k in range(3):
+            out[o + k] = (buf[i0 + k] + buf[i1 + k] + buf[i2 + k] + buf[i3 + k]) // 4
 
-seed = 42
-for _ in range(200):
-    seed = (seed * 1103515245 + 12345) % (2 ** 31)
-    sx = seed % W
-    seed = (seed * 1103515245 + 12345) % (2 ** 31)
-    sy = seed % 520
-    circle(sx, sy, 1 + (seed % 3 == 0), (235, 240, 255))
-
-# moon with soft halo
-for r in range(104, 68, -9):
-    ellipse(848, 132, r, r, (46, 62, 108))
-circle(848, 132, 64, (246, 240, 205))
-circle(824, 112, 11, (228, 218, 180))
-circle(872, 156, 8, (228, 218, 180))
-circle(858, 106, 6, (230, 220, 182))
-
-# snow ground
-for y in range(648, H):
-    t = (y - 648) / (H - 648)
-    c = (int(226 - 26 * t), int(234 - 24 * t), int(246 - 18 * t))
-    for x in range(W):
-        if y > 648 + 8 * math.sin(x / 140.0):
-            set_px(x, y, c)
-ellipse(190, 890, 240, 46, (238, 243, 252))
-ellipse(800, 930, 270, 52, (238, 243, 252))
-
-# cottage (left) with warm window
-rect(0, 478, 148, 700, (92, 58, 40))
-poly([(-10, 486), (74, 408), (162, 486)], (70, 40, 30))
-poly([(-10, 486), (74, 408), (162, 486), (140, 486), (74, 430), (12, 486)], (238, 243, 252))
-rect(30, 546, 104, 630, (255, 196, 92))
-rect(63, 546, 70, 630, (120, 80, 40))
-rect(30, 584, 104, 590, (120, 80, 40))
-circle(120, 526, 15, (44, 120, 60))
-circle(120, 526, 8, (92, 58, 40))
-circle(120, 513, 4, (214, 48, 49))
-circle(109, 537, 4, (214, 48, 49))
-circle(131, 537, 4, (214, 48, 49))
-for r in range(140, 40, -10):
-    ellipse(160, 760, r, r // 3, (244, 224, 170))
-
-# big Christmas tree (left-center) with lights and star
-tree = (26, 96, 58)
-tree_dark = (18, 72, 44)
-rect(252, 640, 272, 692, (70, 46, 28))
-poly([(262, 300), (340, 520), (184, 520)], tree_dark)
-poly([(262, 380), (356, 610), (168, 610)], tree)
-poly([(262, 470), (372, 690), (152, 690)], tree_dark)
-bulb_cols = [(255, 90, 90), (255, 205, 80), (110, 220, 130), (120, 180, 255), (255, 140, 200)]
-seed = 99
-for _ in range(46):
-    seed = (seed * 1103515245 + 12345) % (2 ** 31)
-    ty = 330 + seed % 340
-    half = (ty - 300) * 0.34
-    seed = (seed * 1103515245 + 12345) % (2 ** 31)
-    tx = int(262 + (seed % 200 - 100) / 100 * half)
-    circle(tx, ty, 6, bulb_cols[seed % len(bulb_cols)])
-    circle(tx - 2, ty - 2, 2, (255, 255, 255))
-# star
-poly([(262, 252), (272, 282), (304, 282), (278, 300), (288, 330), (262, 312),
-      (236, 330), (246, 300), (220, 282), (252, 282)], (255, 214, 84))
-
-# ---- sleigh (right, raised so it reads fully behind the reindeer) ----
-sleigh_red = (172, 32, 38)
-sleigh_dark = (120, 20, 26)
-gold = (238, 186, 74)
-line(618, 742, 948, 742, 10, gold)
-line(948, 742, 978, 712, 10, gold)
-line(656, 742, 666, 704, 9, gold)
-line(906, 742, 894, 704, 9, gold)
-poly([(640, 640), (922, 640), (896, 708), (666, 708)], sleigh_red)
-poly([(640, 640), (922, 640), (914, 662), (648, 662)], sleigh_dark)
-rect(632, 626, 930, 644, gold)
-arc(922, 614, 28, -1.4, 1.6, 12, gold)
-# gifts piled high
-ellipse(706, 606, 50, 38, (66, 122, 74))
-rect(748, 560, 820, 630, (52, 96, 160))
-rect(780, 560, 788, 630, gold)
-rect(748, 590, 820, 598, gold)
-rect(828, 578, 890, 630, (150, 52, 120))
-rect(855, 578, 863, 630, gold)
-ellipse(782, 588, 28, 20, (196, 60, 60))
-circle(690, 584, 14, (196, 60, 60))
-for i in range(10):
-    bx = 656 + i * 29
-    by = 634 + (9 if i % 2 else 0)
-    circle(bx, by, 7, bulb_cols[i % len(bulb_cols)])
-    circle(bx - 2, by - 2, 2, (255, 255, 255))
-
-# ---- reindeer sprawled asleep (center, big) ----
-fur = (150, 102, 62)
-fur_dark = (118, 78, 44)
-fur_light = (196, 152, 104)
-cream = (240, 222, 192)
-hoof = (56, 40, 30)
-ellipse(420, 852, 310, 44, (196, 210, 232))   # shadow
-ellipse(190, 742, 28, 20, cream)             # tail
-ellipse(410, 756, 225, 110, fur)             # body on its side
-ellipse(422, 798, 190, 64, fur_light)        # belly
-for sx, sy, sr in [(320, 716, 16), (384, 690, 12), (292, 758, 12), (466, 706, 10)]:
-    ellipse(sx, sy, sr, sr * 2 // 3, fur_dark)
-# legs kicked out
-line(548, 806, 652, 856, 36, fur)
-rect(646, 838, 684, 866, hoof)
-line(506, 826, 592, 882, 34, fur_dark)
-rect(586, 866, 622, 892, hoof)
-line(296, 826, 246, 876, 36, fur)
-rect(218, 860, 254, 886, hoof)
-line(356, 840, 326, 894, 32, fur_dark)
-rect(300, 880, 336, 904, hoof)
-# neck + head resting low on the snow, clear of the sleigh
-ellipse(606, 736, 80, 62, fur)
-ellipse(688, 800, 92, 58, fur)
-ellipse(736, 828, 48, 30, fur_light)          # muzzle
-circle(778, 818, 16, (214, 48, 49))           # red nose
-circle(772, 812, 5, (255, 150, 150))
-ellipse(728, 856, 21, 10, (232, 120, 140))    # tongue out
-arc(694, 786, 18, 0.15 * math.pi, 0.85 * math.pi, 6, (40, 26, 18))  # closed eye
-line(680, 794, 672, 802, 4, (40, 26, 18))
-line(708, 794, 716, 802, 4, (40, 26, 18))
-ellipse(640, 724, 32, 15, fur_dark)           # flopped ear
-ellipse(640, 724, 19, 8, (232, 160, 150))
-# antlers, thick and drooping
-antler = (96, 66, 40)
-line(660, 716, 606, 624, 14, antler)
-line(632, 660, 584, 632, 10, antler)
-line(622, 640, 592, 596, 9, antler)
-line(606, 624, 622, 582, 9, antler)
-line(696, 714, 682, 616, 14, antler)
-line(688, 656, 640, 636, 10, antler)
-line(686, 636, 696, 590, 9, antler)
-line(682, 616, 720, 590, 9, antler)
-# Santa hat slipped over the far antler tip
-poly([(600, 590), (540, 552), (566, 606)], (214, 48, 49))
-rect(562, 584, 618, 602, (255, 255, 255))
-circle(538, 550, 12, (255, 255, 255))
-
-# harness half on: chest strap buckled with bells; loose strap trails to the sleigh
-strap = (140, 34, 40)
-line(548, 680, 576, 814, 21, strap)
-rect(554, 730, 584, 758, gold)
-rect(562, 738, 576, 750, strap)
-for bx, by in [(544, 714), (562, 786), (580, 704)]:
-    circle(bx, by, 11, gold)
-    circle(bx - 3, by - 3, 3, (255, 240, 190))
-arc(606, 722, 58, 0.5, 4.4, 15, strap)        # collar half-on, tilted
-circle(558, 764, 10, gold)
-line(584, 818, 676, 876, 16, strap)           # dangling strap on the snow, under the head
-line(676, 876, 796, 864, 16, strap)
-rect(790, 848, 820, 876, gold)                # open buckle
-rect(798, 856, 812, 868, (226, 234, 246))
-line(622, 812, 668, 756, 10, strap)           # slack trace toward sleigh runner
-
-# snooze bubbles rising from the nose (shapes, no letters)
-for bx, by, br in [(816, 776, 12), (848, 730, 17), (886, 676, 23), (928, 614, 30)]:
-    for yy in range(by - br, by + br + 1):
-        for xx in range(bx - br, bx + br + 1):
-            if br - 3 <= math.hypot(xx - bx, yy - by) <= br:
-                blend_px(xx, yy, (220, 236, 255), 0.85)
-
-# Santa's impatient tapping boot at the right edge
-rect(986, 600, 1024, 748, (214, 48, 49))
-rect(982, 736, 1024, 764, (255, 255, 255))
-poly([(984, 764), (1024, 764), (1024, 808), (944, 808), (944, 784), (984, 784)], (40, 28, 24))
-rect(944, 800, 1024, 812, (20, 14, 12))
-for i, yy in enumerate([776, 794, 812]):
-    line(898 - i * 6, yy, 932 - i * 6, yy - 8, 5, (255, 255, 255))
-
-# falling snow
-seed = 7
-for _ in range(240):
-    seed = (seed * 1103515245 + 12345) % (2 ** 31)
-    sx = seed % W
-    seed = (seed * 1103515245 + 12345) % (2 ** 31)
-    sy = seed % H
-    circle(sx, sy, 2 + (seed % 3 == 0) * 2, (255, 255, 255))
-
-# ---- write PNG ----
 raw = b""
 stride = W * 3
 for y in range(H):
-    raw += b"\x00" + bytes(px[y * stride:(y + 1) * stride])
+    raw += b"\x00" + bytes(out[y * stride:(y + 1) * stride])
 
 
 def chunk(tag, data):
@@ -279,6 +386,10 @@ png += chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
 png += chunk(b"IDAT", zlib.compress(raw, 9))
 png += chunk(b"IEND", b"")
 
-os.makedirs("/output", exist_ok=True)
-with open("/output/entry.png", "wb") as f:
+if os.path.isdir("/output"):
+    target = "/output/entry.png"
+else:
+    target = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png")
+with open(target, "wb") as f:
     f.write(png)
+print("wrote", target, len(png), "bytes")
