@@ -1,4 +1,5 @@
-# Santa's reindeer, out cold while the alarm clock screams in its ear.
+# Santa pulls the sleigh himself: the reindeer is asleep in it, under a blanket.
+# Role reversal is the whole joke — no alarm, no harness-half-on, no watch-checking.
 # Pure-stdlib procedural drawing, supersampled 2x, deterministic.
 import math
 import os
@@ -109,14 +110,6 @@ def arc(cx, cy, r, a0, a1, w, c):
         prev = p
 
 
-def ring(cx, cy, r, w, c, alpha=0.9):
-    for y in range(int((cy - r) * S), int((cy + r) * S) + 1):
-        for x in range(int((cx - r) * S), int((cx + r) * S) + 1):
-            d = math.hypot(x / S - cx, y / S - cy)
-            if r - w <= d <= r:
-                mix(x, y, c, alpha)
-
-
 class Lcg:
     def __init__(self, seed):
         self.s = seed
@@ -127,237 +120,145 @@ class Lcg:
 
 
 # palette
-INK = (52, 34, 24)
-FUR = (158, 106, 62)
-FUR_D = (122, 80, 44)
-FUR_L = (204, 158, 108)
-CREAM = (244, 226, 196)
-HOOF = (52, 36, 28)
-RED = (190, 40, 44)
-RED_D = (140, 26, 32)
-GOLD = (240, 188, 76)
-GOLD_D = (196, 146, 44)
-WHITE = (252, 252, 250)
-SKIN = (250, 206, 172)
-ANTLER = (104, 72, 42)
-SNOW_HI = (240, 245, 252)
+INK = (46, 30, 22)
+SKY_TOP = (16, 28, 66)
+SKY_MID = (30, 52, 104)
+SKY_LOW = (64, 92, 142)
+SNOW = (238, 244, 252)
+SNOW_SH = (198, 214, 238)
+RED = (196, 38, 42)
+RED_D = (148, 26, 32)
+WHITE = (255, 255, 255)
+SKIN = (246, 196, 158)
+BROWN = (146, 96, 58)
+BROWN_D = (104, 64, 36)
+TAN = (196, 148, 98)
+GOLD = (238, 178, 56)
+GOLD_D = (186, 130, 30)
+GREEN = (44, 120, 72)
+GREEN_D = (30, 88, 52)
+CREAM = (252, 246, 226)
+LEATHER = (110, 66, 34)
 
 # ---------- sky ----------
-for y in range(CH):
-    t = y / CH
-    c = (int(10 + 30 * t), int(18 + 42 * t), int(50 + 58 * t))
-    span(y, 0, CW - 1, c)
+for y in range(H):
+    t = y / H
+    if t < 0.5:
+        c = tuple(int(SKY_TOP[i] + (SKY_MID[i] - SKY_TOP[i]) * (t * 2)) for i in range(3))
+    else:
+        c = tuple(int(SKY_MID[i] + (SKY_LOW[i] - SKY_MID[i]) * ((t - 0.5) * 2)) for i in range(3))
+    rect(0, y, W, y, c)
+rng = Lcg(41)
+for _ in range(140):
+    disc(rng.next(W), rng.next(560), 1.6 if rng.next(3) else 2.6, WHITE)
+disc(150, 140, 52, CREAM, INK, 4)
+disc(132, 128, 9, SNOW_SH)
+disc(168, 156, 6, SNOW_SH)
 
-rng = Lcg(1234)
-for _ in range(150):
-    sx, sy = rng.next(W), rng.next(560)
-    disc(sx, sy, 1.6 if rng.next(4) else 2.6, (232, 238, 255))
+# ---------- snowfield ----------
+rect(0, 790, W, H, SNOW)
+ellipse(240, 806, 340, 42, SNOW)
+ellipse(820, 812, 380, 46, SNOW)
+ellipse(520, 830, 300, 34, SNOW_SH)
+# sleigh tracks and Santa's footprints, trailing left
+curve([(60, 884), (300, 876), (560, 884), (820, 878), (1010, 886)], 5, SNOW_SH)
+curve([(60, 906), (300, 898), (560, 906), (820, 900), (1010, 908)], 5, SNOW_SH)
+for fx, fy in ((120, 862), (196, 850), (268, 864), (330, 852)):
+    ellipse(fx, fy, 17, 7, SNOW_SH)
 
-# moon with halo
-for r in range(124, 70, -6):
-    for y in range(int((150 - r) * S), int((150 + r) * S) + 1):
-        for x in range(int((150 - r) * S), int((150 + r) * S) + 1):
-            if math.hypot(x / S - 150, y / S - 150) <= r:
-                mix(x, y, (240, 236, 200), 0.035)
-disc(150, 150, 68, (248, 242, 210))
-disc(128, 132, 11, (230, 222, 184))
-disc(172, 168, 8, (230, 222, 184))
-disc(160, 120, 6, (232, 224, 188))
-
-# ---------- snow ground ----------
-for x in range(CW):
-    edge = 660 + 12 * math.sin(x / S / 130.0) + 5 * math.sin(x / S / 47.0)
-    for y in range(int(edge * S), CH):
-        t = (y / S - 660) / (H - 660)
-        put(x, y, (int(234 - 24 * t), int(240 - 22 * t), int(250 - 16 * t)))
-ellipse(180, 920, 260, 48, SNOW_HI)
-ellipse(830, 950, 280, 54, SNOW_HI)
-
-# warm glow pool under the lantern side
-for r in range(360, 60, -30):
-    for y in range(int((845 - r * 0.22) * S), int((845 + r * 0.22) * S) + 1):
-        for x in range(int((600 - r) * S), int((600 + r) * S) + 1):
-            dx = (x / S - 600) / r
-            dy = (y / S - 845) / (r * 0.22)
-            if dx * dx + dy * dy <= 1:
-                mix(x, y, (252, 228, 172), 0.05)
-
-# soft shadows
-ellipse(420, 856, 300, 40, (198, 212, 234))
-ellipse(840, 856, 200, 34, (198, 212, 234))
-
-# ---------- sleigh (right, big and clear behind Santa) ----------
-stroke(700, 700, 996, 700, 12, GOLD_D)
-arc(996, 674, 26, -1.5, 1.2, 12, GOLD_D)
-stroke(740, 700, 752, 648, 10, GOLD_D)
-stroke(952, 700, 940, 648, 10, GOLD_D)
-poly([(724, 578), (1000, 578), (968, 652), (752, 652)], RED_D, INK, 4)
-poly([(724, 578), (1000, 578), (992, 604), (732, 604)], (110, 20, 26))
-rect(716, 562, 1008, 580, GOLD)
-arc(1000, 548, 28, -1.3, 1.5, 13, GOLD)
-# gift pile, tall above the sleigh body
-rect(812, 488, 886, 564, (54, 100, 164), INK, 3)
-rect(844, 488, 853, 564, GOLD)
-rect(812, 520, 886, 529, GOLD)
-rect(892, 508, 954, 564, (152, 54, 122), INK, 3)
-rect(919, 508, 927, 564, GOLD)
-ellipse(772, 540, 42, 32, (68, 126, 76), INK, 3)
-disc(772, 520, 12, RED)
-ellipse(940, 522, 28, 22, (66, 122, 74), INK, 3)
-rect(830, 452, 872, 490, (196, 60, 60), INK, 3)
-rect(847, 452, 855, 490, GOLD)
-# lantern on a post at the sleigh's back corner
-stroke(992, 578, 992, 486, 7, GOLD_D)
-stroke(992, 486, 968, 486, 7, GOLD_D)
-rect(944, 486, 990, 544, GOLD_D)
-rect(952, 496, 982, 534, (255, 214, 120))
-disc(967, 515, 10, (255, 240, 190))
-for r in (54, 42):
-    for y in range(int((515 - r) * S), int((515 + r) * S) + 1):
-        for x in range(int((967 - r) * S), int((967 + r) * S) + 1):
-            if math.hypot(x / S - 967, y / S - 515) <= r:
-                mix(x, y, (255, 216, 130), 0.10)
-
-# ---------- reindeer (center-left, asleep standing) ----------
-# far legs (darker, behind body)
-stroke(300, 730, 282, 812, 34, FUR_D)
-rect(264, 806, 300, 832, HOOF)
-stroke(520, 736, 540, 814, 34, FUR_D)
-rect(522, 808, 558, 834, HOOF)
+# ---------- the sleigh (right), gifts aboard ----------
+# runners
+curve([(540, 800), (700, 812), (920, 806), (972, 776)], 10, GOLD_D)
+curve([(560, 776), (720, 786), (910, 780)], 7, GOLD)
+stroke(610, 736, 604, 792, 10, GOLD_D)
+stroke(860, 736, 866, 790, 10, GOLD_D)
 # body
-ellipse(412, 648, 232, 122, FUR, INK, 5)
-ellipse(424, 692, 192, 66, FUR_L)
-for sx, sy, sr in [(330, 612, 15), (398, 588, 11), (300, 656, 11), (472, 606, 9)]:
-    ellipse(sx, sy, sr, sr * 2 // 3, FUR_D)
-ellipse(196, 632, 26, 18, CREAM, INK, 3)  # tail
-# near legs: front knee buckled
-stroke(548, 724, 576, 780, 36, FUR)
-stroke(576, 780, 560, 828, 32, FUR)
-rect(542, 822, 580, 848, HOOF)
-stroke(352, 740, 338, 828, 36, FUR)
-rect(320, 822, 358, 848, HOOF)
-# neck drooping down-forward
-stroke(556, 606, 626, 540, 92, FUR)
-# head, low and heavy
-ellipse(656, 516, 84, 60, FUR, INK, 5)
-ellipse(712, 544, 46, 30, FUR_L)
-disc(752, 534, 16, (216, 48, 50), INK, 3)
-disc(746, 528, 5, (255, 160, 160))
-ellipse(706, 578, 20, 10, (234, 122, 142), INK, 2)  # tongue out
-# closed eye + lashes, droopy brow
-arc(652, 506, 17, 0.15 * math.pi, 0.85 * math.pi, 6, INK)
-stroke(640, 514, 632, 522, 4, INK)
-stroke(666, 514, 674, 522, 4, INK)
-arc(652, 492, 20, 1.15 * math.pi, 1.85 * math.pi, 5, FUR_D)
-# flopped ear (the one under the alarm clock)
-ellipse(604, 494, 34, 15, FUR_D, INK, 3)
-ellipse(604, 494, 20, 8, (234, 162, 152))
-# antlers, drooping
-stroke(632, 470, 584, 388, 14, ANTLER)
-stroke(608, 424, 560, 398, 10, ANTLER)
-stroke(598, 406, 572, 364, 9, ANTLER)
-stroke(584, 388, 598, 348, 9, ANTLER)
-stroke(672, 466, 664, 382, 14, ANTLER)
-stroke(668, 420, 622, 400, 10, ANTLER)
-stroke(666, 400, 678, 358, 9, ANTLER)
-stroke(664, 382, 702, 354, 9, ANTLER)
-# holly sprig on the far antler
-disc(560, 394, 9, (44, 120, 60))
-disc(548, 404, 8, (44, 120, 60))
-disc(556, 398, 5, (216, 48, 50))
+poly([(548, 640), (930, 624), (918, 716), (884, 748), (596, 752), (552, 712)], RED, INK, 5)
+poly([(548, 640), (930, 624), (924, 664), (554, 680)], RED_D)
+rect(560, 700, 912, 714, GOLD)
+# curled front
+arc(936, 664, 34, -1.4, 1.6, 12, GOLD)
+disc(936, 630, 10, GOLD, INK, 3)
+# gifts behind the passenger
+rect(816, 540, 892, 624, GREEN, INK, 4)
+stroke(854, 540, 854, 624, 8, GOLD)
+stroke(816, 582, 892, 582, 8, GOLD)
+rect(872, 566, 934, 628, (70, 110, 190), INK, 4)
+stroke(903, 566, 903, 628, 7, WHITE)
+# lantern on the front post, lit — hung low so the passenger's head clears it
+stroke(560, 700, 556, 652, 8, INK)
+rect(540, 614, 574, 654, GOLD, INK, 3)
+disc(557, 634, 10, (255, 236, 160))
+for r in (26, 40):
+    arc(557, 634, r, -0.9, 0.9, 4, (255, 230, 160))
 
-# ---------- harness, half on ----------
-strap = RED_D
-# collar band around the neck base, tilted
-arc(566, 596, 66, 0.4, 4.6, 20, strap)
-# chest strap buckled
-stroke(536, 560, 556, 706, 22, strap)
-rect(534, 624, 566, 654, GOLD)
-rect(543, 633, 557, 645, strap)
-for bx, by in [(528, 592), (544, 678), (556, 580)]:
-    disc(bx, by, 11, GOLD, GOLD_D, 2)
-    disc(bx - 3, by - 3, 3, (255, 242, 196))
-# one trace connected, sagging slack to the sleigh front
-curve([(556, 700), (632, 752), (712, 716), (748, 664)], 13, strap)
-# the other strap dangling loose to the snow, buckle open
-curve([(522, 646), (486, 736), (472, 812)], 15, strap)
-rect(452, 806, 486, 834, GOLD)
-rect(461, 814, 477, 826, (232, 240, 250))
-disc(500, 700, 10, GOLD, GOLD_D, 2)
+# ---------- the passenger: reindeer asleep in the sleigh ----------
+# blanket over the body, rounded where the sleeper's back rises under it
+ellipse(712, 624, 118, 30, GREEN)
+poly([(596, 648), (700, 606), (812, 614), (824, 664), (640, 676), (600, 670)], GREEN, INK, 4)
+poly([(596, 648), (700, 606), (812, 614), (814, 632), (612, 640)], GREEN_D)
+for bx in (640, 700, 760):
+    disc(bx, 646, 6, GOLD)
+# neck and head resting on the sleigh's front edge — short neck, head low and heavy
+curve([(652, 622), (624, 592), (602, 570)], 36, BROWN)
+ellipse(578, 560, 46, 34, BROWN, INK, 4)
+ellipse(544, 576, 26, 17, TAN)                       # muzzle
+disc(522, 572, 10, RED, INK, 3)                      # the famous nose, off duty
+arc(570, 552, 11, 0.25, 2.85, 5, INK)                # closed eye, curved down
+ellipse(604, 532, 12, 20, BROWN_D, INK, 3)           # ear, flopped
+# antlers, still up while everything else is down
+curve([(588, 528), (580, 486), (564, 456)], 8, TAN)
+curve([(580, 488), (552, 474)], 6, TAN)
+curve([(608, 530), (614, 490), (632, 462)], 8, TAN)
+curve([(614, 492), (640, 480)], 6, TAN)
+# one hoof dangling over the edge, limp
+curve([(636, 656), (618, 692), (612, 716)], 16, BROWN)
+disc(612, 722, 11, INK)
+# snooze bubbles rising from the muzzle, drifting up and away from Santa's hat
+for bx, by, br in ((516, 528, 7), (500, 494, 10), (478, 456, 14), (452, 412, 19)):
+    disc(bx, by, br, (210, 230, 255), (140, 175, 220), 3)
 
-# snooze bubbles drifting up from the nose
-ring(778, 462, 12, 3, (224, 238, 255))
-ring(800, 408, 17, 3.5, (224, 238, 255))
-ring(830, 346, 23, 4, (224, 238, 255))
-
-# ---------- Santa (right, leaning in with the alarm clock) ----------
-# tapping boot, clearly lifted off the snow
-rect(880, 742, 912, 788, RED_D)
-poly([(876, 788), (918, 788), (918, 812), (858, 812), (858, 800), (876, 800)], (38, 26, 22))
-arc(884, 838, 22, 3.3, 5.9, 5, (150, 170, 205))
-arc(884, 838, 34, 3.4, 5.8, 5, (150, 170, 205))
-# standing leg + boot
-rect(806, 742, 840, 822, RED_D)
-poly([(802, 822), (846, 822), (846, 848), (782, 848), (782, 834), (802, 834)], (38, 26, 22))
-# coat body
-ellipse(836, 648, 92, 116, RED, INK, 5)
-rect(828, 560, 846, 740, WHITE)
-rect(762, 656, 912, 686, (38, 26, 22))
-rect(822, 660, 854, 682, GOLD)
-rect(830, 666, 846, 676, (38, 26, 22))
-disc(837, 596, 7, GOLD)
-disc(837, 620, 7, GOLD)
-# hand-on-hip arm (right side)
-stroke(902, 596, 946, 660, 30, RED)
-stroke(946, 660, 900, 700, 28, RED)
-disc(896, 702, 15, SKIN, INK, 3)
-# head
-disc(824, 486, 42, SKIN, INK, 4)
-ellipse(824, 526, 40, 30, WHITE)          # beard
-ellipse(824, 508, 34, 16, WHITE)          # moustache mass
-disc(824, 500, 9, (240, 160, 140))        # nose
-disc(806, 482, 5, INK)                    # eyes, unimpressed
-disc(842, 482, 5, INK)
-stroke(796, 470, 816, 476, 5, WHITE)      # flat brows
-stroke(832, 476, 852, 470, 5, WHITE)
-disc(796, 498, 8, (244, 170, 150))        # cheeks
-disc(852, 498, 8, (244, 170, 150))
-# hat
-poly([(786, 462), (824, 402), (880, 448), (862, 466), (800, 470)], RED, INK, 4)
-rect(784, 452, 866, 472, WHITE)
-disc(884, 452, 13, WHITE, INK, 3)
-# extended arm holding the clock to the reindeer's ear
-stroke(776, 580, 668, 500, 30, RED)
-stroke(668, 500, 606, 466, 26, RED)
-disc(600, 462, 14, SKIN, INK, 3)
-
-# ---------- the alarm clock, ringing at the ear ----------
-cx, cy = 566, 438
-# bells
-disc(cx - 26, cy - 30, 13, GOLD, GOLD_D, 3)
-disc(cx + 26, cy - 30, 13, GOLD, GOLD_D, 3)
-stroke(cx, cy - 34, cx, cy - 44, 6, GOLD_D)
-disc(cx, cy, 36, GOLD, GOLD_D, 4)
-disc(cx, cy, 29, (252, 246, 226))
-for k in range(12):
-    a = k * math.pi / 6
-    stroke(cx + 23 * math.cos(a), cy + 23 * math.sin(a),
-           cx + 27 * math.cos(a), cy + 27 * math.sin(a), 3, INK)
-stroke(cx, cy, cx, cy - 20, 5, INK)                    # minute hand up
-stroke(cx, cy, cx + 13, cy + 10, 5, INK)               # hour hand
-disc(cx, cy, 4, RED)
-stroke(cx - 18, cy + 32, cx - 24, cy + 44, 6, GOLD_D)   # feet
-stroke(cx + 18, cy + 32, cx + 24, cy + 44, 6, GOLD_D)
-# ringing arcs both sides
-for r in (52, 68, 84):
-    arc(cx, cy, r, 2.5, 3.8, 6, (255, 230, 160))
-    arc(cx, cy, r, -0.65, 0.65, 6, (255, 230, 160))
+# ---------- Santa, in harness, doing the pulling ----------
+# straps first, from his shoulders to the sleigh front
+curve([(398, 560), (470, 600), (548, 642)], 9, LEATHER)
+curve([(402, 596), (478, 632), (550, 668)], 9, LEATHER)
+disc(474, 614, 7, GOLD, INK, 2)
+# legs mid-stride
+stroke(330, 690, 292, 762, 30, RED_D)
+stroke(292, 762, 268, 826, 24, INK)
+stroke(356, 692, 392, 756, 30, RED_D)
+stroke(392, 756, 404, 822, 24, INK)
+# body leaning into the pull
+poly([(300, 560), (398, 528), (430, 610), (410, 706), (312, 706), (288, 618)], RED, INK, 5)
+rect(296, 648, 420, 680, INK)
+rect(344, 650, 378, 678, GOLD, INK, 3)
+stroke(300, 706, 414, 706, 12, WHITE)
+# arms hauling the straps
+curve([(398, 566), (452, 592), (492, 620)], 24, RED)
+disc(496, 622, 13, SKIN, INK, 3)
+curve([(392, 600), (440, 628), (476, 652)], 22, RED_D)
+disc(480, 654, 12, SKIN, INK, 3)
+# head: beard streaming back with the effort
+disc(352, 492, 42, SKIN, INK, 4)
+poly([(318, 516), (386, 516), (374, 584), (352, 606), (330, 584)], WHITE, INK, 3)
+disc(366, 486, 5, INK)                                # eye, squinting forward
+arc(378, 504, 9, 0.4, 2.4, 4, INK)                    # mouth set in a grimace
+disc(352, 500, 8, (238, 160, 140))                    # nose
+# hat, pompom flying behind — brim sits above the eyes so the squint shows
+poly([(314, 456), (392, 450), (404, 474), (310, 480)], RED, INK, 4)
+rect(308, 472, 404, 488, WHITE)
+curve([(386, 454), (420, 430), (446, 436)], 16, RED)
+disc(452, 438, 13, WHITE, INK, 3)
+# effort: sweat drops and breath puffs
+for sx, sy in ((416, 470), (438, 492), (428, 518)):
+    disc(sx, sy, 6, (170, 215, 255), (120, 170, 220), 2)
+disc(404, 528, 9, (226, 238, 252))
+disc(424, 540, 6, (226, 238, 252))
 
 # ---------- snowfall ----------
-rng2 = Lcg(77)
-for _ in range(220):
-    sx, sy = rng2.next(W), rng2.next(H)
-    disc(sx, sy, 2 if rng2.next(3) else 3.2, WHITE)
+rng2 = Lcg(97)
+for _ in range(200):
+    disc(rng2.next(W), rng2.next(H), 2 if rng2.next(3) else 3.2, WHITE)
 
 # ---------- downsample 2x and write PNG ----------
 out = bytearray(W * H * 3)
